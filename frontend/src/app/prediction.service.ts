@@ -9,6 +9,8 @@ export interface PredictionResponse {
   classes?: string[];
   model_version?: string;
   disclaimer?: string;
+  // v2.0 hybrid model: PCA novelty detector fitted on normal traffic only
+  novelty?: { anomaly_score: number; threshold: number; flagged: boolean };
 }
 
 @Injectable({ providedIn: 'root' })

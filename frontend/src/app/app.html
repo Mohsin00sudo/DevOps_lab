@@ -1,7 +1,7 @@
 <main class="shell">
   <header>
     <h1>Network Intrusion Detection</h1>
-    <p>Teaching prototype • NSL-KDD • Logistic Regression pipeline v{{modelVersion}}</p>
+    <p>Teaching prototype • NSL-KDD (emulated traffic from 1998) • Logistic Regression + PCA novelty detector v{{modelVersion}}</p>
   </header>
   @if (deployedStatic) {
     <aside class="notice">Static GitHub Pages demonstration only.
@@ -59,6 +59,14 @@
             <span>{{percent(p)}}</span>
           </div>
         }
+      }
+      @if (r.novelty; as n) {
+        <h3>Novelty detector</h3>
+        <p class="novelty">
+          Anomaly score {{n.anomaly_score}} (threshold {{n.threshold}}):
+          {{n.flagged ? 'does not look like normal traffic, flagged as a possible new attack type'
+                      : 'looks like normal traffic'}}.
+        </p>
       }
       <p class="disclaimer">{{r.disclaimer}}</p>
     </section>

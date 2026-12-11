@@ -1,0 +1,9 @@
+{
+  "description": "Minimum quality on the official KDDTest+ split. The v1.0 Logistic Regression model (accuracy 0.745, unseen-attack recall 0.256) fails these limits; the v2.0 hybrid model (0.851, 0.704) passes them.",
+  "limits": {
+    "min_accuracy": 0.80,
+    "min_f1": 0.80,
+    "min_unseen_attack_recall": 0.60,
+    "max_false_alarm_rate": 0.12
+  }
+}

@@ -4,6 +4,9 @@ import joblib
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
+import sys
+sys.path.insert(0, str(ROOT / "backend"))
+import hybrid_model  # noqa: E402,F401  (needed to unpickle the hybrid bundle)
 bundle = joblib.load(ROOT / "backend/models/model_bundle.joblib")
 with (ROOT / "backend/test_payload.json").open(encoding="utf-8") as f:
     payload = json.load(f)

@@ -22,6 +22,11 @@ jobs:
       # runner installs the same pinned scikit-learn, so model-dependent tests run too.
       - run: python -m pytest -q backend/tests/test_api.py
       - run: python backend/test_pipeline.py
+      - run: python -m pytest -q backend/tests/test_quality_gate.py
+      # Novelty gate: fails the build if the committed model loses unseen-attack
+      # recall or raises false alarms on the official KDDTest+ split.
+      - name: Model quality gate (KDDTest+)
+        run: python backend/quality_gate.py
 
   frontend:
     runs-on: ubuntu-latest

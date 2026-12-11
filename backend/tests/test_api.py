@@ -15,6 +15,13 @@ def test_health():
     assert response.get_json()["features"] == len(FEATURES)
 
 
+def test_health_reports_dataset_profile():
+    dataset = app.test_client().get("/health").get_json()["dataset"]
+    assert dataset["name"] == "NSL-KDD"
+    assert dataset["year_of_creation"] == 1998
+    assert dataset["predefined_splits"] is True
+
+
 def test_predict_valid():
     response = app.test_client().post("/predict", json=PAYLOAD)
     assert response.status_code == 200, response.get_json()
@@ -22,6 +29,9 @@ def test_predict_valid():
     assert body["prediction"] in ("attack", "normal")
     assert abs(sum(body["probabilities"]) - 1) < 1e-9
     assert len(body["classes"]) == len(body["probabilities"])
+    novelty = body["novelty"]
+    assert isinstance(novelty["flagged"], bool)
+    assert novelty["flagged"] == (novelty["anomaly_score"] > novelty["threshold"])
 
 
 def test_predict_missing_feature():
