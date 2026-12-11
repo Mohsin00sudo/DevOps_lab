@@ -1,15 +1,17 @@
 # Network Intrusion Detection: Full-Stack ML Application
 
-A trained scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It is served by a **Flask REST API**, has an **Angular 22** input form, and is checked and deployed by **GitHub Actions** and **GitHub Pages**.
+A hybrid scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It is served by a **Flask REST API**, has an **Angular 22** input form, and is checked and deployed by **GitHub Actions** and **GitHub Pages**.
 
 > Research and teaching prototype only. This is not a production intrusion detection system.
+
+**Novelty (model v2.0):** a Logistic Regression classifier is combined with a PCA novelty detector fitted only on normal traffic, which raises recall on attack types never seen in training from 0.256 to 0.704. A CI quality gate re-checks this on the official `KDDTest+` split on every push. See [Novelty](#novelty-hybrid-detector-and-ci-quality-gate).
 
 | | |
 |---|---|
 | Problem type | Binary classification (`attack` / `normal`) |
 | Dataset | NSL-KDD `KDDTrain+` (125,973 rows × 43 columns) plus the official `KDDTest+` (22,544 rows) |
-| Model | sklearn `Pipeline`: `log1p` + `StandardScaler` (37 numeric), `OneHotEncoder` (3 categorical), `LogisticRegression` |
-| Model artifact | `backend/models/model_bundle.joblib`, with keys `pipeline`, `features`, `task`, `model_version` (+ `classes`, `schema`, `metrics`) |
+| Model (v2.0) | `HybridIntrusionDetector` ([backend/hybrid_model.py](backend/hybrid_model.py)): sklearn `Pipeline` (`log1p` + `StandardScaler` for 37 numeric, `OneHotEncoder` for 3 categorical, `LogisticRegression`) + PCA reconstruction-error novelty detector |
+| Model artifact | `backend/models/model_bundle.joblib`, with keys `pipeline`, `features`, `task`, `model_version` (+ `classes`, `schema`, `metrics`, `dataset_profile`, `novelty`, `seen_attack_types`) |
 | Training notebook | `notebooks/train_model.ipynb` |
 | Versions | Python 3.12, scikit-learn 1.9.1, Node.js 24 LTS (CI), Angular CLI 22.2 |
 | GitHub repo | https://github.com/Mohsin00sudo/DevOps_lab |
@@ -22,27 +24,84 @@ Browser / Angular form (http://localhost:4200)
       |   POST /api/predict (JSON)
       v
 Angular dev proxy  ->  Flask API (http://127.0.0.1:5000)
-      | schema + range/category validation -> fitted preprocessing -> LogisticRegression
+      | schema + range/category validation -> fitted preprocessing
+      |   -> LogisticRegression (known attacks) OR PCA novelty flag (unusual traffic)
       v
-JSON prediction + class probabilities -> Angular result panel
+JSON prediction + class probabilities + novelty score -> Angular result panel
 
-Git repository -> GitHub Actions (pytest + Angular build/test)
+Git repository -> GitHub Actions (pytest + model quality gate on KDDTest+ + Angular build/test)
                -> GitHub Pages (STATIC ANGULAR ONLY, prediction disabled)
 ```
 
 ## Model provenance
 
-* **Data:** NSL-KDD by Tavallaee, Bagheri, Lu and Ghorbani (2009), Canadian Institute for Cybersecurity, University of New Brunswick. It is a refined version of KDD Cup 1999 with duplicate records removed. The records are **simulated military-network traffic and contain no personal data**. The training notebook downloads the raw files into `data/`. They are not committed; only the one-row `data/sample_inputs.csv` is.
+* **Data:** NSL-KDD, distributed by the Canadian Institute for Cybersecurity, University of New Brunswick (https://www.unb.ca/cic/datasets/nsl.html). It enhances KDD CUP 99 by removing duplicate records and ships with predefined training and test subsets (Ring et al., 2019). The records are **simulated military-network traffic and contain no personal data**. The training notebook downloads the raw files into `data/`. They are not committed; only the one-row `data/sample_inputs.csv` is.
 * **Target:** `attack_type == "normal"` becomes `normal`, and every other attack type becomes `attack`.
 * **Excluded:** `attack_type` (the target), `difficulty_level` (dataset metadata that would leak information), and `num_outbound_cmds` (always 0).
-* **Split:** stratified 80/20 train/validation split of `KDDTrain+`, plus the official `KDDTest+`. The preprocessing is fitted on the training rows only and saved inside the pipeline.
+* **Split:** the official predefined `KDDTrain+` / `KDDTest+` split is the benchmark, as Ring et al. (2019, Section VII) recommend. A stratified 80/20 split of `KDDTrain+` is used only as an internal sanity check: a random split puts records of the same attack on both sides and overstates generalisation. The preprocessing is fitted on the training rows only and saved inside the pipeline.
 
-| Split | Accuracy | Precision (attack) | Recall (attack) | F1 | ROC-AUC |
-|---|---|---|---|---|---|
-| Validation (20% of KDDTrain+) | 0.986 | 0.986 | 0.984 | 0.985 | 0.998 |
-| Official KDDTest+ | 0.745 | 0.913 | 0.610 | 0.731 | 0.801 |
+| Split | Model | Accuracy | Precision (attack) | Recall (attack) | F1 | ROC-AUC* |
+|---|---|---|---|---|---|---|
+| **Official KDDTest+ (benchmark)** | LR only (v1.0) | 0.745 | 0.913 | 0.610 | 0.731 | 0.801 |
+| **Official KDDTest+ (benchmark)** | **Hybrid (v2.0)** | **0.851** | **0.918** | **0.810** | **0.861** | 0.801 |
+| Validation, random 20% of KDDTrain+ (sanity check only) | LR only (v1.0) | 0.986 | 0.986 | 0.984 | 0.985 | 0.998 |
+| Validation, random 20% of KDDTrain+ (sanity check only) | Hybrid (v2.0) | 0.964 | 0.938 | 0.988 | 0.962 | 0.998 |
 
-`KDDTest+` contains **17 attack types that never appear in training** (for example `mailbomb`, `apache2` and `processtable`). The drop in recall there is the well-known NSL-KDD generalisation gap, not a bug.
+\* ROC-AUC uses the classifier's attack probability; the novelty part is a yes/no flag.
+
+`KDDTest+` contains **17 attack types that never appear in training** (for example `mailbomb`, `apache2` and `processtable`). Splitting its records by whether their attack type was seen in training shows where the gap comes from, and what the novelty detector adds:
+
+| KDDTest+ subset | Records | Attack types | LR only (v1.0) | Hybrid (v2.0) |
+|---|---|---|---|---|
+| Attack types seen in training (recall) | 9,083 | 20 | 75.6% | 85.4% |
+| Attack types never seen in training (recall) | 3,750 | 17 | 25.6% | **70.4%** |
+| Normal traffic (false-alarm rate) | 9,711 | — | 7.7% | 9.6% |
+
+The plain classifier detects only about one in four novel attacks, and the random validation split (0.984 recall) hides this completely. The hybrid detector catches about seven in ten, at the cost of 1.9 percentage points more false alarms. On the random validation split it looks slightly *worse* (0.964 vs 0.986 accuracy), because that split contains no new attack types for it to catch: this is exactly the effect Ring et al. (2019) warn about.
+
+## Novelty: hybrid detector and CI quality gate
+
+**Problem addressed.** Ring et al. (2019) stress that new attack scenarios appear continuously and that evaluations should use predefined splits that test generalisation. On the predefined `KDDTest+` split, the v1.0 classifier missed 74% of attack types it had never seen.
+
+**1. Hybrid detector** ([backend/hybrid_model.py](backend/hybrid_model.py), notebook section 4b)
+
+* The Logistic Regression pipeline is unchanged and still recognises known attack types.
+* A novelty detector is fitted on **normal training rows only**: the records are embedded with the pipeline's fitted preprocessing, and PCA keeps the 21 components that explain 95% of the variance of normal traffic. The anomaly score is the squared reconstruction error.
+* The alarm threshold (7.006) is the 95th percentile of the scores of **normal validation rows**, a fixed 5% false-alarm budget. Neither the threshold nor the 95% variance rule was tuned on `KDDTest+`.
+* Decision: `attack` if the classifier says attack **or** the anomaly score is above the threshold.
+* `POST /predict` returns a `novelty` object (`anomaly_score`, `threshold`, `flagged`), and the Angular result panel shows it. Example: a `mailbomb` record from `KDDTest+` is rated 97% `normal` by the classifier, but its anomaly score of 9.18 is above the threshold, so the final prediction is `attack`.
+
+**2. Model quality gate in CI** ([backend/quality_gate.py](backend/quality_gate.py), [backend/quality_gate.json](backend/quality_gate.json))
+
+The `backend` CI job downloads `KDDTest+`, re-evaluates the committed model, writes the table to the GitHub Actions job summary, and **fails the build** if any limit is broken:
+
+| Metric on KDDTest+ | Limit | v1.0 LR only | v2.0 hybrid |
+|---|---|---|---|
+| Accuracy | ≥ 0.80 | 0.745 | 0.851 |
+| F1 (attack) | ≥ 0.80 | 0.731 | 0.861 |
+| Recall on unseen attack types | ≥ 0.60 | 0.256 | 0.704 |
+| False-alarm rate | ≤ 0.12 | 0.077 | 0.096 |
+| **Gate result** | | **FAIL** | **PASS** |
+
+A retrained model that loses novel-attack recall, or raises false alarms, therefore cannot reach `main` unnoticed. Run it locally with `python backend\quality_gate.py`.
+
+### Dataset assessment (Ring et al., 2019)
+
+Ring et al. (2019) define 15 properties in five categories for judging an intrusion detection data set. Their values for NSL-KDD, and what they mean here:
+
+| Category | Property | NSL-KDD | Consequence |
+|---|---|---|---|
+| General information | Year of creation | 1998 | Concept drift: results do not transfer to modern traffic |
+| | Public availability / normal traffic / attacks | yes / yes / yes | Reproducible; detection and false-alarm rates can both be measured |
+| Nature of the data | Format | other (connection records with derived attributes) | Cannot be computed directly from live packets or flows |
+| | Anonymity | none | No personal data; the sample payload is safe to publish |
+| Data volume | Count | about 150,000 data points | 125,973 train + 22,544 test rows |
+| Recording environment | Kind of traffic / network / complete | emulated / small network / yes | Not captured in a production network |
+| Evaluation | Predefined splits | yes | `KDDTest+` is the benchmark |
+| | Balanced | no (across attack types) | The binary target is close to balanced: 53.5% normal / 46.5% attack |
+| | Labeled | yes | Supervised learning is possible |
+
+These properties are saved in the model bundle (`dataset_profile`) and returned by `GET /health`, so every client can see what the model was trained on. The survey recommends more recent data sets (CICIDS 2017, CIDDS-001, UGR'16, UNSW-NB15) for general evaluations. NSL-KDD is kept because it meets the lab's size and privacy constraints, and its age is reported as a limitation.
 
 ## Input schema (40 features, in this exact order)
 
@@ -60,7 +119,9 @@ The schema (options and ranges) is stored inside the model bundle. `backend/expo
 ```
 .
 ├── backend/
-│   ├── app.py                 Flask API: GET /health, POST /predict
+│   ├── app.py                 Flask API: GET /health (+ dataset profile), POST /predict (+ novelty score)
+│   ├── hybrid_model.py        HybridIntrusionDetector: LR classifier + PCA novelty detector
+│   ├── quality_gate.py        CI gate: re-evaluates the model on KDDTest+ (limits in quality_gate.json)
 │   ├── make_payload.py        data/sample_inputs.csv -> test_payload.json
 │   ├── test_pipeline.py       direct inference, compared with the notebook output
 │   ├── test_api.py            live HTTP test (requests, trust_env=False)
@@ -68,7 +129,7 @@ The schema (options and ranges) is stored inside the model bundle. `backend/expo
 │   ├── requirements.txt
 │   ├── test_payload.json
 │   ├── models/model_bundle.joblib
-│   └── tests/ (test_api.py, test_structure.py)
+│   └── tests/ (test_api.py, test_structure.py, test_quality_gate.py)
 ├── data/sample_inputs.csv     one non-sensitive record (no target)
 ├── notebooks/train_model.ipynb
 ├── docs/                      environment.txt, expected_sample_output.json, evidence
@@ -114,7 +175,8 @@ curl.exe --noproxy "*" -i http://localhost:4200/api/health     # through the Ang
 
 ```powershell
 python backend\test_pipeline.py          # direct inference = notebook output
-python -m pytest -q backend\tests        # 8 tests: health, valid, missing, bad JSON, extra field, bad category, range/type, structure
+python -m pytest -q backend\tests        # 11 tests: health, dataset profile, valid (+ novelty), missing, bad JSON, extra field, bad category, range/type, structure, 2 gate tests
+python backend\quality_gate.py          # model quality gate on KDDTest+
 python backend\test_api.py               # needs Flask running (Terminal 1)
 cd frontend; npm run build; npx ng test --watch=false
 ```
@@ -122,11 +184,15 @@ cd frontend; npm run build; npx ng test --watch=false
 ## CI/CD and deployment boundary
 
 * **`.github/workflows/ci.yml`** runs on every push or PR to `main`.
-  * `backend` job: Python 3.12, `pip install -r backend/requirements.txt`, then the structure test, the model-dependent API tests and `test_pipeline.py`. The 6 KB model bundle is committed because it was trained on public, non-personal data, so these tests can run on the Linux runner.
+  * `backend` job: Python 3.12, `pip install -r backend/requirements.txt`, then the structure test, the model-dependent API tests, `test_pipeline.py`, the gate unit tests and the **model quality gate** on `KDDTest+`. The 6 KB model bundle is committed because it was trained on public, non-personal data, so these tests can run on the Linux runner.
   * `frontend` job: Node 24, `npm ci`, `npm run build`, the Angular unit tests, then uploads the `angular-build` artifact.
 * **`.github/workflows/pages.yml`** builds a production bundle with `--base-href /<repo-name>/` (filled in automatically from the repository name) and deploys `frontend/dist/frontend/browser` to GitHub Pages. First set **Settings → Pages → Source → GitHub Actions**.
 * **GitHub Pages hosts only static files.** It does not run Python, Flask or the model. On Pages the form renders, but **Run local prediction** is disabled and a notice is shown. Live public predictions would need a separately hosted, secured HTTPS backend.
 
 ## Ethics and limitations
 
-NSL-KDD reflects 1998-era simulated traffic. It is a benchmark, not a representative sample of modern networks. The model must not be used to block or flag real traffic. Its probabilities are not calibrated security risk scores, and the recall of 0.61 on unseen attack types shows that it misses novel attacks.
+NSL-KDD reflects emulated traffic from 1998 (Ring et al., 2019). It is a benchmark, not a representative sample of modern networks. The model must not be used to block or flag real traffic. Its probabilities are not calibrated security risk scores, and even the hybrid model misses about 30% of attack types never seen in training (recall 0.704) while raising false alarms on 9.6% of normal traffic. The novelty detector flags *unusual* traffic, which is not always malicious.
+
+## Reference
+
+M. Ring, S. Wunderlich, D. Scheuring, D. Landes and A. Hotho, "A survey of network-based intrusion detection data sets," *Computers & Security*, vol. 86, pp. 147–167, 2019. https://doi.org/10.1016/j.cose.2019.06.005

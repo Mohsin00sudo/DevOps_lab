@@ -1,6 +1,7 @@
 from pathlib import Path
 import math
 import joblib
+import hybrid_model  # noqa: F401  (class needed to unpickle the v2.0 hybrid bundle)
 import pandas as pd
 from flask import Flask, jsonify, request
 
@@ -35,8 +36,12 @@ def validate_values(data):
 
 @app.get("/health")
 def health():
+    # Data set properties (Ring et al., 2019) travel with the model, so clients can
+    # see that the training traffic dates from 1998 and is emulated, not real.
     return jsonify(status="ok", features=len(FEATURES), task=TASK,
-                   model_version=BUNDLE.get("model_version"))
+                   model_version=BUNDLE.get("model_version"),
+                   dataset=BUNDLE.get("dataset_profile"),
+                   novelty=BUNDLE.get("novelty"))
 
 
 @app.post("/predict")
@@ -64,6 +69,13 @@ def predict():
         if TASK == "classification" and hasattr(MODEL, "predict_proba"):
             result["probabilities"] = MODEL.predict_proba(frame)[0].tolist()
             result["classes"] = CLASSES
+        if hasattr(MODEL, "anomaly_score"):
+            # Novelty detector: flags records that do not look like normal traffic,
+            # which catches attack types the classifier never saw in training.
+            score = float(MODEL.anomaly_score(frame)[0])
+            result["novelty"] = {"anomaly_score": round(score, 4),
+                                 "threshold": round(MODEL.threshold_, 4),
+                                 "flagged": score > MODEL.threshold_}
         return jsonify(result)
     except (ValueError, TypeError) as exc:
         return jsonify(error="Invalid input", detail=str(exc)), 400

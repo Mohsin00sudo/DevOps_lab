@@ -11,7 +11,7 @@ export type Feature = {
   max?: number;
 };
 
-export const MODEL_VERSION = "1.0";
+export const MODEL_VERSION = "2.0";
 
 // Every raw input field expected by the model, in training order (40 features).
 export const FEATURES: Feature[] = [

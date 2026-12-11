@@ -8,6 +8,9 @@ import json
 import joblib
 
 ROOT = Path(__file__).resolve().parent.parent
+import sys
+sys.path.insert(0, str(ROOT / "backend"))
+import hybrid_model  # noqa: E402,F401  (needed to unpickle the hybrid bundle)
 bundle = joblib.load(ROOT / "backend/models/model_bundle.joblib")
 sample = json.loads((ROOT / "backend/test_payload.json").read_text(encoding="utf-8"))
 

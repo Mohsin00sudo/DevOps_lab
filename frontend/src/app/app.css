@@ -29,3 +29,4 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .bar { height: 12px; background: #d5e0ea; border-radius: 6px; overflow: hidden; }
 .bar div { height: 100%; background: #17659a; }
 .disclaimer { color: #5d7286; font-size: 13px; margin-top: 14px; }
+.novelty { margin: 4px 0 12px; }
