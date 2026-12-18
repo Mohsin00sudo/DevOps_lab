@@ -1,0 +1,67 @@
+name: Integration E2E
+# Builds all three containers, runs them together with Docker Compose and tests
+# the real request path: nginx -> PHP gateway -> Flask ML service.
+# Then runs the Ansible monitoring playbook twice to prove it is idempotent.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    name: Compose stack end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env from the template
+        run: cp .env.example .env
+
+      - name: Build and start the stack (waits for health checks)
+        run: docker compose up --build -d --wait --wait-timeout 300
+
+      - name: Containers and health
+        run: docker compose ps
+
+      - name: End-to-end tests through the frontend
+        run: BASE_URL=http://localhost:4200 bash scripts/e2e_test.sh
+
+      - name: ML service is not published on the host
+        run: |
+          if curl -s --max-time 3 http://localhost:5000/health; then
+            echo "Flask must only be reachable inside the Compose network"; exit 1
+          fi
+          echo "OK: port 5000 is private"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Ansible
+        run: |
+          python -m pip install --upgrade ansible-core
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Ansible monitoring playbook (first run)
+        working-directory: ansible
+        run: ansible-playbook -i inventory.ini install_monitoring.yml
+
+      - name: Ansible idempotency check (second run must change nothing)
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventory.ini install_monitoring.yml | tee second-run.log
+          if grep -E 'changed=[1-9]' second-run.log; then
+            echo "Playbook is not idempotent"; exit 1
+          fi
+          echo "OK: second run reported changed=0 on every host"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
