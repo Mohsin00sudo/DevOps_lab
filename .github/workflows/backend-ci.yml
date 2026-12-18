@@ -1,0 +1,49 @@
+name: Backend CI
+# Two independent jobs: the Python ML service and the PHP API gateway.
+# Each reports its own pass/fail status on the commit.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ml-service:
+    name: ML service (Python, model quality gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Structure test
+        run: python -m pytest -q backend/tests/test_structure.py
+      - name: API tests (Flask test client)
+        run: python -m pytest -q backend/tests/test_api.py
+      - name: Inference matches the training notebook
+        run: python backend/test_pipeline.py
+      - name: Quality gate unit tests
+        run: python -m pytest -q backend/tests/test_quality_gate.py
+      # Novelty gate: fails the build if the committed model loses unseen-attack
+      # recall or raises false alarms on the official KDDTest+ split.
+      - name: Model quality gate (KDDTest+)
+        run: python backend/quality_gate.py
+
+  php-api:
+    name: PHP API gateway
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, pdo_sqlite
+          coverage: none
+      - name: Syntax check (php -l)
+        run: find php-api -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Gateway unit tests (fake ML service)
+        run: php php-api/tests/run_tests.php
