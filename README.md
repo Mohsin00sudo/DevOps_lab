@@ -1,6 +1,6 @@
 # Network Intrusion Detection: Full-Stack ML Application
 
-A hybrid scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It is served by a **Flask REST API**, has an **Angular 22** input form, and is checked and deployed by **GitHub Actions** and **GitHub Pages**.
+A hybrid scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It runs as three Docker containers: an **Angular 22** form behind nginx, a **PHP 8.3 API gateway**, and a **Flask ML service**. **GitHub Actions** tests each part and the composed stack, **Ansible** deploys it to **AWS EC2** and configures the containers, and the research is written up as an IEEE-format **LaTeX paper** ([paper/main.pdf](paper/main.pdf)).
 
 > Research and teaching prototype only. This is not a production intrusion detection system.
 
@@ -13,25 +13,37 @@ A hybrid scikit-learn model that classifies a network connection record as **`at
 | Model (v2.0) | `HybridIntrusionDetector` ([backend/hybrid_model.py](backend/hybrid_model.py)): sklearn `Pipeline` (`log1p` + `StandardScaler` for 37 numeric, `OneHotEncoder` for 3 categorical, `LogisticRegression`) + PCA reconstruction-error novelty detector |
 | Model artifact | `backend/models/model_bundle.joblib`, with keys `pipeline`, `features`, `task`, `model_version` (+ `classes`, `schema`, `metrics`, `dataset_profile`, `novelty`, `seen_attack_types`) |
 | Training notebook | `notebooks/train_model.ipynb` |
-| Versions | Python 3.12, scikit-learn 1.9.1, Node.js 24 LTS (CI), Angular CLI 22.2 |
+| Versions | Python 3.12, scikit-learn 1.9.1, PHP 8.3, Node.js 24 LTS (CI), Angular CLI 22.2, Docker Compose v2, Ansible |
 | GitHub repo | https://github.com/Mohsin00sudo/DevOps_lab |
 | GitHub Pages | https://mohsin00sudo.github.io/DevOps_lab/ *(static UI only)* |
 
 ## Architecture
 
 ```
-Browser / Angular form (http://localhost:4200)
-      |   POST /api/predict (JSON)
-      v
-Angular dev proxy  ->  Flask API (http://127.0.0.1:5000)
-      | schema + range/category validation -> fitted preprocessing
-      |   -> LogisticRegression (known attacks) OR PCA novelty flag (unusual traffic)
-      v
-JSON prediction + class probabilities + novelty score -> Angular result panel
+Browser ──HTTP──> ids-frontend ──/api/*──> ids-php-api ──JSON──> ids-ml-service
+                  nginx + Angular          PHP 8.3 gateway       Flask + hybrid model v2.0
+                  (only public port)       CORS, validation,     schema validation, LR classifier
+                                           request ids, SQLite   OR PCA novelty flag
+                                           prediction history
+                  └──────────── Docker Compose network (local PC or AWS EC2) ────────────┘
 
-Git repository -> GitHub Actions (pytest + model quality gate on KDDTest+ + Angular build/test)
-               -> GitHub Pages (STATIC ANGULAR ONLY, prediction disabled)
+git push / PR ─> backend-ci.yml     ML tests + model quality gate on KDDTest+ | PHP gateway tests
+              ─> frontend-ci.yml    Angular build + unit tests
+              ─> integration-e2e.yml compose up, end-to-end tests, Ansible idempotency check
+              ─> pages.yml          static Angular on GitHub Pages (prediction disabled)
+Ansible: setup_ec2.yml (deploy on EC2) · install_monitoring.yml (htop, curl, ps in every container)
 ```
+
+### PHP API gateway (`php-api/`)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Gateway status + the ML service's health and dataset profile (503 if the ML service is down) |
+| `POST /api/predict` | Validates the body (non-empty JSON object, ≤ 64 KB, ≤ 100 fields), forwards it to Flask, adds `gateway.request_id` and `latency_ms`, logs the outcome |
+| `GET /api/history?limit=20` | Latest predictions from SQLite (outcome only, never the 40 input features) |
+| `OPTIONS /api/*` | CORS preflight (`204`, origin from `CORS_ORIGIN`) |
+
+Flask schema errors (missing field, bad category, out of range) pass through as HTTP 400; an unreachable ML service becomes HTTP 502.
 
 ## Model provenance
 
@@ -118,28 +130,32 @@ The schema (options and ranges) is stored inside the model bundle. `backend/expo
 
 ```
 .
-├── backend/
-│   ├── app.py                 Flask API: GET /health (+ dataset profile), POST /predict (+ novelty score)
+├── backend/                   ML service (Flask + model), Dockerfile, .dockerignore
+│   ├── app.py                 GET /health (+ dataset profile), POST /predict (+ novelty score)
 │   ├── hybrid_model.py        HybridIntrusionDetector: LR classifier + PCA novelty detector
 │   ├── quality_gate.py        CI gate: re-evaluates the model on KDDTest+ (limits in quality_gate.json)
-│   ├── make_payload.py        data/sample_inputs.csv -> test_payload.json
-│   ├── test_pipeline.py       direct inference, compared with the notebook output
-│   ├── test_api.py            live HTTP test (requests, trust_env=False)
-│   ├── export_schema.py       bundle -> frontend/src/app/feature-schema.ts
-│   ├── requirements.txt
-│   ├── test_payload.json
 │   ├── models/model_bundle.joblib
-│   └── tests/ (test_api.py, test_structure.py, test_quality_gate.py)
-├── data/sample_inputs.csv     one non-sensitive record (no target)
-├── notebooks/train_model.ipynb
-├── docs/                      environment.txt, expected_sample_output.json, evidence
-├── frontend/                  Angular 22 standalone app (+ proxy.conf.json)
-└── .github/workflows/         ci.yml, pages.yml
+│   └── tests/                 test_api.py, test_structure.py, test_quality_gate.py
+├── php-api/                   PHP API gateway
+│   ├── public/index.php       front controller
+│   ├── src/                   Gateway.php, MlClient.php, HistoryStore.php
+│   ├── tests/run_tests.php    23 unit tests with a fake ML service
+│   └── Dockerfile, docker/apache-site.conf, .dockerignore
+├── frontend/                  Angular 22 app, multi-stage Dockerfile, nginx.conf, .dockerignore
+├── ansible/                   inventory.ini, setup_ec2.yml, install_monitoring.yml, requirements.yml
+├── scripts/e2e_test.sh        end-to-end checks through nginx -> PHP -> Flask
+├── paper/                     main.tex (IEEEtran), references.bib, main.pdf
+├── docs/DEPLOY_EC2.md         step-by-step AWS EC2 deployment
+├── compose.yaml, .env.example
+├── data/sample_inputs.csv, notebooks/train_model.ipynb
+└── .github/workflows/         backend-ci.yml, frontend-ci.yml, integration-e2e.yml, pages.yml
 ```
 
 ## Prerequisites
 
-Git, Python 3.12 (`py -3.12`) and **Node.js 24 LTS** with npm. Angular 22 supports Node `^22.22.3 || ^24.15.0 || >=26`. Odd-numbered versions such as 25 only produce a warning.
+**For Docker (recommended):** Git and Docker Desktop. That is all.
+
+**Without Docker:** Git, Python 3.12 (`py -3.12`), PHP 8.3 with the `curl` and `pdo_sqlite` extensions, and **Node.js 24 LTS** with npm. Angular 22 supports Node `^22.22.3 || ^24.15.0 || >=26`. Odd-numbered versions such as 25 only produce a warning.
 
 ## Installation (Windows PowerShell, from the project root)
 
@@ -153,41 +169,68 @@ cd frontend; npm ci; cd ..
 
 Optional, to retrain the model: `python -m pip install matplotlib nbclient ipykernel`. Then run `notebooks/train_model.ipynb` with the `.venv` kernel, followed by `python backend\make_payload.py` and `python backend\export_schema.py`.
 
-## Running locally (three terminals)
-
-| Terminal | Folder | Command | Keep open? |
-|---|---|---|---|
-| 1 — Flask | project root | `.\.venv\Scripts\Activate.ps1` then `python backend\app.py` | Yes |
-| 2 — Angular | `frontend` | `npx ng serve --open --proxy-config proxy.conf.json` | Yes |
-| 3 — Commands | project root | tests, curl, git | — |
-
-Open http://localhost:4200, click **Load sample record** (or fill in all 40 fields), then click **Run local prediction**. The sample should return `attack` with about 98.7% probability.
-
-Quick checks from Terminal 3:
+## Running with Docker (recommended)
 
 ```powershell
-curl.exe --noproxy "*" -i http://127.0.0.1:5000/health
-curl.exe --noproxy "*" -i -X POST "http://127.0.0.1:5000/predict" -H "Content-Type: application/json" --data-binary "@backend/test_payload.json"
-curl.exe --noproxy "*" -i http://localhost:4200/api/health     # through the Angular proxy
+copy .env.example .env          # Linux/macOS: cp .env.example .env
+docker compose up --build -d    # first build takes a few minutes
+docker compose ps               # ids-ml-service, ids-php-api, ids-frontend: all healthy
 ```
+
+Open http://localhost:4200 (or the `FRONTEND_PORT` in `.env`), click **Load sample record**, then **Run local prediction**. The sample returns `attack` with about 98.7% probability, and the result shows the PHP gateway's request id and latency. Stop with `docker compose down`.
+
+If a port is taken (`ports are not available`), change `FRONTEND_PORT` in `.env`. After a code change run `docker compose up --build -d` again: code is copied into the images at build time.
+
+## Running without Docker (three terminals)
+
+| Terminal | Folder | Command |
+|---|---|---|
+| 1 — Flask ML service | project root | `.\.venv\Scripts\Activate.ps1` then `python backend\app.py` |
+| 2 — PHP gateway | project root | `php -S 127.0.0.1:8000 php-api/public/index.php` |
+| 3 — Angular | `frontend` | `npx ng serve --open --proxy-config proxy.conf.json` |
+
+The Angular dev proxy sends `/api/*` to the PHP gateway on port 8000, which calls Flask on port 5000.
 
 ## Tests
 
 ```powershell
+python -m pytest -q backend\tests        # 11 ML service tests
 python backend\test_pipeline.py          # direct inference = notebook output
-python -m pytest -q backend\tests        # 11 tests: health, dataset profile, valid (+ novelty), missing, bad JSON, extra field, bad category, range/type, structure, 2 gate tests
-python backend\quality_gate.py          # model quality gate on KDDTest+
-python backend\test_api.py               # needs Flask running (Terminal 1)
+python backend\quality_gate.py           # model quality gate on KDDTest+
+php php-api\tests\run_tests.php          # 23 PHP gateway tests (no server needed)
+bash scripts/e2e_test.sh                 # 9 end-to-end checks against the running stack (BASE_URL=http://localhost:4200)
 cd frontend; npm run build; npx ng test --watch=false
 ```
 
-## CI/CD and deployment boundary
+## CI/CD
 
-* **`.github/workflows/ci.yml`** runs on every push or PR to `main`.
-  * `backend` job: Python 3.12, `pip install -r backend/requirements.txt`, then the structure test, the model-dependent API tests, `test_pipeline.py`, the gate unit tests and the **model quality gate** on `KDDTest+`. The 6 KB model bundle is committed because it was trained on public, non-personal data, so these tests can run on the Linux runner.
-  * `frontend` job: Node 24, `npm ci`, `npm run build`, the Angular unit tests, then uploads the `angular-build` artifact.
-* **`.github/workflows/pages.yml`** builds a production bundle with `--base-href /<repo-name>/` (filled in automatically from the repository name) and deploys `frontend/dist/frontend/browser` to GitHub Pages. First set **Settings → Pages → Source → GitHub Actions**.
-* **GitHub Pages hosts only static files.** It does not run Python, Flask or the model. On Pages the form renders, but **Run local prediction** is disabled and a notice is shown. Live public predictions would need a separately hosted, secured HTTPS backend.
+Each workflow reports its own status on every push and pull request to `main`:
+
+| Workflow | Jobs and checks |
+|---|---|
+| `backend-ci.yml` | **ml-service**: structure test, API tests, notebook parity, gate unit tests, **model quality gate** on KDDTest+. **php-api**: `php -l`, 23 gateway tests |
+| `frontend-ci.yml` | `npm ci`, production build, Angular unit tests, `angular-build` artifact |
+| `integration-e2e.yml` | `docker compose up --build --wait`, `scripts/e2e_test.sh` through nginx → PHP → Flask, check that port 5000 is private, Ansible monitoring playbook run twice (second run must report `changed=0`) |
+| `pages.yml` | Static Angular build on GitHub Pages (**Settings → Pages → Source → GitHub Actions**). Pages cannot run PHP or Python, so prediction is disabled there |
+
+The model bundle is committed because it was trained on public, non-personal data, so every runner can test it.
+
+## Deployment on AWS EC2 and Ansible
+
+See **[docs/DEPLOY_EC2.md](docs/DEPLOY_EC2.md)**. In short: launch an Ubuntu 24.04 instance with a security group that opens SSH (your IP) and HTTP (80), then on the instance:
+
+```bash
+sudo apt-get update && sudo apt-get install -y ansible git
+git clone https://github.com/Mohsin00sudo/DevOps_lab.git && cd DevOps_lab/ansible
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook setup_ec2.yml            # Docker, swap, clone, .env, compose up, health probe
+# log out and in again (docker group), then:
+ansible-playbook install_monitoring.yml   # run twice: the second run reports changed=0
+```
+
+## Research paper
+
+`paper/main.tex` uses the IEEE conference class (`IEEEtran`). On Overleaf: **New Project → Upload Project** with `main.tex` and `references.bib`. The committed `paper/main.pdf` was built locally with the article fallback layout; recompile on Overleaf for the exact IEEE layout.
 
 ## Ethics and limitations
 
