@@ -1,6 +1,6 @@
 # Network Intrusion Detection: Full-Stack ML Application
 
-A hybrid scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It runs as three Docker containers: an **Angular 22** form behind nginx, a **PHP 8.3 API gateway**, and a **Flask ML service**. **GitHub Actions** tests each part and the composed stack, **Ansible** deploys it to **AWS EC2** and configures the containers, and the research is written up as an IEEE-format **LaTeX paper** ([paper/main.pdf](paper/main.pdf)).
+A hybrid scikit-learn model that classifies a network connection record as **`attack`** or **`normal`**. It runs as three Docker containers: an **Angular 22** form behind nginx, a **PHP 8.3 API gateway**, and a **Flask ML service**. **GitHub Actions** tests each part and the composed stack, **Ansible** deploys it to **AWS EC2** and configures the containers, and the research is written up as an IEEE-format **LaTeX paper** ([paper/Capstone_paper.pdf](paper/Capstone_paper.pdf)).
 
 > Research and teaching prototype only. This is not a production intrusion detection system.
 
@@ -144,7 +144,7 @@ The schema (options and ranges) is stored inside the model bundle. `backend/expo
 ├── frontend/                  Angular 22 app, multi-stage Dockerfile, nginx.conf, .dockerignore
 ├── ansible/                   inventory.ini, setup_ec2.yml, install_monitoring.yml, requirements.yml
 ├── scripts/e2e_test.sh        end-to-end checks through nginx -> PHP -> Flask
-├── paper/                     main.tex (IEEEtran), references.bib, main.pdf
+├── paper/                     main.tex (IEEEtran), references.bib, Capstone_paper.pdf (Overleaf)
 ├── docs/DEPLOY_EC2.md         step-by-step AWS EC2 deployment
 ├── compose.yaml, .env.example
 ├── data/sample_inputs.csv, notebooks/train_model.ipynb
@@ -230,7 +230,7 @@ ansible-playbook install_monitoring.yml   # run twice: the second run reports ch
 
 ## Research paper
 
-`paper/main.tex` uses the IEEE conference class (`IEEEtran`). On Overleaf: **New Project → Upload Project** with `main.tex` and `references.bib`. The committed `paper/main.pdf` was built locally with the article fallback layout; recompile on Overleaf for the exact IEEE layout.
+`paper/main.tex` uses the IEEE conference class (`IEEEtran`). On Overleaf: **New Project → Upload Project** with `main.tex` and `references.bib`. `paper/Capstone_paper.pdf` is the IEEE PDF compiled on Overleaf.
 
 ## Ethics and limitations
 

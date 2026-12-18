@@ -11,7 +11,7 @@ Internet --:80--> EC2 security group --> ids-frontend (nginx) --> ids-php-api --
 
 1. Open **EC2 → Instances → Launch instances**.
 2. **Name:** `ids-capstone`.
-3. **AMI:** Ubuntu Server 24.04 LTS (64-bit x86).
+3. **AMI:** Ubuntu Server 24.04 LTS or newer (64-bit x86). The reference deployment ran on Ubuntu 26.04 LTS.
 4. **Instance type:** `t3.small` is recommended. `t2.micro` / `t3.micro` (free tier) also works because the playbook adds 2 GB of swap, but the first build is slower.
 5. **Key pair:** create a new key pair, type RSA, format `.pem`, named `ids-key`. Download it and keep it safe; never commit it to Git.
 6. **Network settings → Edit → Security group** named `ids-sg` with these inbound rules:
@@ -22,6 +22,8 @@ Internet --:80--> EC2 security group --> ids-frontend (nginx) --> ids-php-api --
    | HTTP | 80 | Anywhere (0.0.0.0/0) | Public web app |
 
    Do **not** open 5000 or any PHP port: those services are reached only through nginx.
+
+   Common mistake: choosing **HTTPS (443)** instead of **HTTP (80)**. The app is served on port 80, so with only 443 open the page never loads even though the containers are healthy. Fix: security group → **Edit inbound rules** → **Add rule** → Type **HTTP**, Source **Anywhere-IPv4** → **Save rules**.
 7. **Storage:** 20 GiB gp3 (the three images and the build cache need more than the default 8 GiB).
 8. Click **Launch instance**, then copy its **Public IPv4 address** (for example `203.0.113.10`).
 
@@ -88,6 +90,19 @@ cd ~/DevOps_lab/ansible && git pull && ansible-playbook setup_ec2.yml
 ## 7. Stopping costs
 
 Stop the instance (**Instance state → Stop**) when you are not presenting. Terminate it after grading. A stopped instance usually gets a new public IP when it starts again; allocate an **Elastic IP** if the address must stay fixed.
+
+## Reference deployment (18 December 2026)
+
+| Item | Value |
+|---|---|
+| Region | ap-southeast-2 (Sydney) |
+| Instance type | t3.small |
+| OS | Ubuntu 26.04 LTS |
+| Storage | 20 GiB |
+| Public inbound ports | 80 (HTTP), 22 (SSH) |
+| Deployed with | `ansible-playbook setup_ec2.yml` |
+
+The public IP changes when the instance is stopped and started, so it is not recorded here.
 
 ## Evidence to collect for the report
 
