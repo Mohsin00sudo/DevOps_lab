@@ -16,8 +16,9 @@ export class App {
   readonly modelVersion = MODEL_VERSION;
   readonly groups = [...new Set(FEATURES.map(f => f.group))]
     .map(name => ({ name, fields: FEATURES.filter(f => f.group === name) }));
-  readonly deployedStatic = !['localhost', '127.0.0.1']
-    .includes(window.location.hostname);
+  // Only the static GitHub Pages copy has no API behind it. Docker on a lab PC
+  // or on AWS EC2 (any host name or IP) serves the PHP gateway at /api.
+  readonly deployedStatic = window.location.hostname.endsWith('github.io');
   values: Record<string, string | number | null> = {};
   // Signals so the zoneless Angular 22 app re-renders when the HTTP response arrives
   readonly loading = signal(false);
@@ -49,7 +50,7 @@ export class App {
   submit() {
     this.error.set(''); this.result.set(null);
     if (this.deployedStatic) {
-      this.error.set('Static GitHub Pages demo: start Angular + Flask locally for predictions.');
+      this.error.set('Static GitHub Pages demo: run the Docker Compose stack for predictions.');
       return;
     }
     const payload: Record<string, string | number> = {};
@@ -81,7 +82,7 @@ export class App {
       error: err => {
         const detail = err.error?.detail;
         this.error.set(`API error ${err.status || ''}: ` +
-          (err.error?.error || err.message || 'Check Flask terminal') +
+          (err.error?.error || err.message || 'Check the PHP gateway and ML service logs') +
           (Array.isArray(detail) ? ` — ${detail.join('; ')}` : ''));
         this.loading.set(false);
       },

@@ -21,9 +21,12 @@ desktop.ini
 data/nsl_kdd_*.csv
 # Earlier Colab experiment on a different dataset (not part of this project)
 DevOps_task.ipynb
-# The model bundle (6 KB, trained on public synthetic traffic) IS committed so CI can
+# The model bundle (about 21 KB, trained on public synthetic traffic) IS committed so CI can
 # run the model-dependent API tests. Uncomment if your data/models cannot be published:
 # data/
 # backend/models/
 # Local logs
 *.log
+
+# PHP gateway local history database
+*.sqlite

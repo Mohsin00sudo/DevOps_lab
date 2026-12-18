@@ -30,3 +30,4 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .bar div { height: 100%; background: #17659a; }
 .disclaimer { color: #5d7286; font-size: 13px; margin-top: 14px; }
 .novelty { margin: 4px 0 12px; }
+.gateway { color: #5d7286; font-size: 13px; margin-top: 10px; font-family: ui-monospace, monospace; }

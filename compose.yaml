@@ -1,0 +1,55 @@
+# Three-tier system, one command:  docker compose up --build -d
+#
+#   browser -> frontend (Angular + nginx) -> php-api (PHP gateway) -> ml-service (Flask + model)
+#
+# Only the frontend is published to the host. The PHP gateway and the ML service
+# stay on the private Compose network. Settings come from .env (see .env.example).
+name: devops_lab
+
+services:
+  ml-service:
+    build: ./backend
+    container_name: ids-ml-service
+    restart: unless-stopped
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  php-api:
+    build: ./php-api
+    container_name: ids-php-api
+    restart: unless-stopped
+    environment:
+      ML_SERVICE_URL: http://ml-service:5000
+      HISTORY_DB: /var/lib/ids/history.sqlite
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    volumes:
+      - prediction-history:/var/lib/ids
+    expose:
+      - "80"
+    depends_on:
+      ml-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost/api/health') === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  frontend:
+    build: ./frontend
+    container_name: ids-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-4200}:80"
+    depends_on:
+      php-api:
+        condition: service_healthy
+
+volumes:
+  prediction-history:

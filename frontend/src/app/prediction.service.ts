@@ -11,6 +11,8 @@ export interface PredictionResponse {
   disclaimer?: string;
   // v2.0 hybrid model: PCA novelty detector fitted on normal traffic only
   novelty?: { anomaly_score: number; threshold: number; flagged: boolean };
+  // Added by the PHP API gateway in front of the Flask ML service
+  gateway?: { service: string; request_id: string; latency_ms: number };
 }
 
 @Injectable({ providedIn: 'root' })

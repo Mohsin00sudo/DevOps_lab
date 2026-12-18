@@ -5,7 +5,7 @@
   </header>
   @if (deployedStatic) {
     <aside class="notice">Static GitHub Pages demonstration only.
-      Predictions require Flask and Angular running locally.</aside>
+      Predictions require the Docker Compose stack (Angular, PHP gateway, Flask ML service).</aside>
   }
   <form #form="ngForm" (ngSubmit)="submit()">
     <div class="toolbar">
@@ -67,6 +67,9 @@
           {{n.flagged ? 'does not look like normal traffic, flagged as a possible new attack type'
                       : 'looks like normal traffic'}}.
         </p>
+      }
+      @if (r.gateway; as g) {
+        <p class="gateway">Served by the PHP API gateway · request {{g.request_id}} · {{g.latency_ms}} ms</p>
       }
       <p class="disclaimer">{{r.disclaimer}}</p>
     </section>
