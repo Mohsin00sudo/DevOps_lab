@@ -1,0 +1,56 @@
+# EC2 commands (temporary file, delete after deployment)
+
+Paste in the EC2 terminal with **Ctrl + Shift + V**. Run one block at a time.
+
+## 1. Install Ansible and Git
+```bash
+sudo apt-get update && sudo apt-get install -y ansible git
+```
+
+## 2. Download the repository
+```bash
+git clone https://github.com/Mohsin00sudo/DevOps_lab.git
+```
+
+## 3. Install the Ansible collection
+```bash
+cd ~/DevOps_lab/ansible
+ansible-galaxy collection install -r requirements.yml
+```
+
+## 4. Deploy the stack (10 to 15 minutes)
+```bash
+ansible-playbook setup_ec2.yml
+```
+
+Then open http://13.239.96.173/ in the browser.
+
+## 5. Reconnect, then run the monitoring playbook twice
+Close the terminal, connect again (Connect -> EC2 Instance Connect), then:
+```bash
+cd ~/DevOps_lab/ansible
+ansible-playbook install_monitoring.yml
+```
+```bash
+ansible-playbook install_monitoring.yml
+```
+The second run must show `changed=0` for every host.
+
+## 6. Checks for screenshots
+```bash
+cd /opt/devops_lab && docker compose ps
+```
+```bash
+curl -s localhost/api/health
+```
+```bash
+curl -s -X POST localhost/api/predict -H 'Content-Type: application/json' --data-binary @/opt/devops_lab/backend/test_payload.json
+```
+```bash
+curl -s 'localhost/api/history?limit=5'
+```
+
+## All of steps 1 to 4 in one paste
+```bash
+sudo apt-get update && sudo apt-get install -y ansible git && git clone https://github.com/Mohsin00sudo/DevOps_lab.git && cd ~/DevOps_lab/ansible && ansible-galaxy collection install -r requirements.yml && ansible-playbook setup_ec2.yml
+```
