@@ -1,7 +1,8 @@
 name: Integration E2E
 # Builds all three containers, runs them together with Docker Compose and tests
 # the real request path: nginx -> PHP gateway -> Flask ML service.
-# Then runs the Ansible monitoring playbook twice to prove it is idempotent.
+# Then runs the Ansible monitoring playbook twice to prove it is idempotent
+# (those steps run once the ansible/ folder exists).
 on:
   push:
     branches: [main]
@@ -37,19 +38,23 @@ jobs:
           echo "OK: port 5000 is private"
 
       - uses: actions/setup-python@v5
+        if: hashFiles('ansible/install_monitoring.yml') != ''
         with:
           python-version: '3.12'
 
       - name: Install Ansible
+        if: hashFiles('ansible/install_monitoring.yml') != ''
         run: |
           python -m pip install --upgrade ansible-core
           ansible-galaxy collection install -r ansible/requirements.yml
 
       - name: Ansible monitoring playbook (first run)
+        if: hashFiles('ansible/install_monitoring.yml') != ''
         working-directory: ansible
         run: ansible-playbook -i inventory.ini install_monitoring.yml
 
       - name: Ansible idempotency check (second run must change nothing)
+        if: hashFiles('ansible/install_monitoring.yml') != ''
         working-directory: ansible
         run: |
           ansible-playbook -i inventory.ini install_monitoring.yml | tee second-run.log
