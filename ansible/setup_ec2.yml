@@ -1,0 +1,97 @@
+# Prepares an Ubuntu EC2 instance and starts the IDS stack on port 80.
+#
+#   On the instance:  cd ~/DevOps_lab/ansible
+#                     ansible-galaxy collection install -r requirements.yml
+#                     ansible-playbook setup_ec2.yml
+#
+# Safe to run again: packages, the docker group, the clone and .env are only
+# changed when they differ from the wanted state.
+
+- name: Deploy the IDS stack on AWS EC2
+  hosts: ec2
+  become: true
+  vars:
+    repo_url: https://github.com/Mohsin00sudo/DevOps_lab.git
+    repo_version: main
+    app_dir: /opt/devops_lab
+    app_user: ubuntu
+    frontend_port: 80
+
+  tasks:
+    - name: Install Docker, the Compose plugin and git
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2, git, curl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Start Docker now and on every boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Let the ubuntu user run docker without sudo
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        groups: docker
+        append: true
+
+    # Free-tier instances have 1 GB RAM; the Angular build inside Docker needs more.
+    - name: Create a 2 GB swap file (first run only)
+      ansible.builtin.command: fallocate -l 2G /swapfile
+      args:
+        creates: /swapfile
+      register: swapfile
+
+    - name: Enable the swap file
+      ansible.builtin.shell: chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+      when: swapfile.changed
+
+    - name: Keep swap after a reboot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+
+    - name: Clone or update the repository
+      ansible.builtin.git:
+        repo: "{{ repo_url }}"
+        dest: "{{ app_dir }}"
+        version: "{{ repo_version }}"
+      register: repo
+
+    - name: Create .env from the template (only the first time)
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/.env.example"
+        dest: "{{ app_dir }}/.env"
+        remote_src: true
+        force: false
+        mode: "0644"
+
+    - name: Publish the web app on port {{ frontend_port }}
+      ansible.builtin.lineinfile:
+        path: "{{ app_dir }}/.env"
+        regexp: '^FRONTEND_PORT='
+        line: "FRONTEND_PORT={{ frontend_port }}"
+
+    - name: Build and start the containers (waits for health checks)
+      ansible.builtin.command:
+        cmd: docker compose up --build -d --wait --wait-timeout 600
+        chdir: "{{ app_dir }}"
+      register: compose
+      changed_when: >-
+        'Started' in compose.stderr or 'Recreated' in compose.stderr
+        or 'Created' in compose.stderr or 'Built' in compose.stderr
+
+    - name: Check the app through nginx and the PHP gateway
+      ansible.builtin.uri:
+        url: "http://localhost:{{ frontend_port }}/api/health"
+        return_content: true
+      register: health
+      retries: 10
+      delay: 6
+      until: health.status == 200
+
+    - name: Show where to open the app
+      ansible.builtin.debug:
+        msg: "Stack is up. Open http://<EC2 public IP>:{{ frontend_port }}/ (health: {{ health.json.status }})"
