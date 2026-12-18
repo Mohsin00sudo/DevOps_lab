@@ -78,3 +78,23 @@ Open https://github.com/Mohsin00sudo/DevOps_lab/settings/branches
    - `Angular build and unit tests`
    - `Compose stack end-to-end`
 4. **Create** / **Save**
+
+---
+
+# Website not opening? Run these on EC2
+```bash
+sudo docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
+```bash
+grep FRONTEND_PORT /opt/devops_lab/.env
+```
+```bash
+curl -s -o /dev/null -w 'local HTTP %{http_code}\n' http://localhost/ ; curl -s localhost/api/health | head -c 300; echo
+```
+If the containers are missing, start them:
+```bash
+cd /opt/devops_lab && sudo docker compose up --build -d --wait && sudo docker compose ps
+```
+If `local HTTP 200` works but the browser does not: open port 80 in the security group
+(EC2 -> Instances -> ids-capstone -> Security tab -> security group -> Edit inbound rules ->
+Add rule -> Type HTTP, Source Anywhere-IPv4 -> Save rules), and type `http://13.239.96.173/` (not https).
