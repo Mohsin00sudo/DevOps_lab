@@ -54,3 +54,27 @@ curl -s 'localhost/api/history?limit=5'
 ```bash
 sudo apt-get update && sudo apt-get install -y ansible git && git clone https://github.com/Mohsin00sudo/DevOps_lab.git && cd ~/DevOps_lab/ansible && ansible-galaxy collection install -r requirements.yml && ansible-playbook setup_ec2.yml
 ```
+
+---
+
+# While the build runs
+
+## Overleaf paper (Step 8)
+1. Open https://github.com/Mohsin00sudo/DevOps_lab/tree/main/paper
+2. Download `main.tex` and `references.bib` (open each file, then the download button at the top right).
+   - Direct links: https://github.com/Mohsin00sudo/DevOps_lab/blob/main/paper/main.tex and https://github.com/Mohsin00sudo/DevOps_lab/blob/main/paper/references.bib
+3. Open https://www.overleaf.com -> New Project -> Blank Project -> name `IDS Capstone Paper`.
+4. Delete the default `main.tex`, then upload both downloaded files.
+5. Press **Recompile** (IEEE format).
+6. Ctrl + F `[University name]` and type your university name, then **Recompile** -> **Download PDF**.
+
+## Protect the main branch (2 minutes)
+Open https://github.com/Mohsin00sudo/DevOps_lab/settings/branches
+1. **Add branch ruleset** (or **Add rule**), branch name pattern: `main`
+2. Tick **Require a pull request before merging**
+3. Tick **Require status checks to pass** and add:
+   - `ML service (Python, model quality gate)`
+   - `PHP API gateway`
+   - `Angular build and unit tests`
+   - `Compose stack end-to-end`
+4. **Create** / **Save**
