@@ -1,0 +1,274 @@
+% Detecting Unseen Network Attacks on NSL-KDD: a hybrid detector, a CI model
+% quality gate, and a reproducible multi-container DevOps pipeline.
+%
+% Overleaf: New Project -> Upload Project -> upload this folder (main.tex +
+% references.bib). Overleaf ships IEEEtran, so it compiles in IEEE conference
+% format. Without IEEEtran.cls (e.g. a minimal local TeX install) the same file
+% falls back to a two-column article layout so it still compiles.
+\IfFileExists{IEEEtran.cls}{%
+  \documentclass[conference]{IEEEtran}\def\usingieee{1}}{%
+  \documentclass[10pt,twocolumn,a4paper]{article}\def\usingieee{0}}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[hidelinks]{hyperref}
+
+\if\usingieee0
+  \usepackage[margin=0.75in]{geometry}
+  \usepackage{cite}
+  \newcommand{\IEEEauthorblockN}[1]{#1\\}
+  \newcommand{\IEEEauthorblockA}[1]{#1}
+  \newenvironment{IEEEkeywords}{\par\noindent\textbf{\textit{Index Terms}---}}{\par}
+\fi
+
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,breaklines=true,
+        frame=single,framerule=0.3pt,xleftmargin=2pt,xrightmargin=2pt}
+
+\definecolor{accent}{HTML}{2A6FDB}
+\definecolor{muted}{HTML}{BDBDB0}
+
+\begin{document}
+
+\title{Detecting Unseen Network Attacks on NSL-KDD:\\ A Hybrid Detector, a CI Model Quality Gate\\ and a Reproducible Multi-Container Pipeline}
+
+\author{\IEEEauthorblockN{Mohsin Khan}
+\IEEEauthorblockA{BS Software Engineering (BSSE-7-A), Roll No.\ 231965\\
+Air University, E-9 Campus, Islamabad, Pakistan\\
+\url{https://github.com/Mohsin00sudo/DevOps_lab}}}
+
+\maketitle
+
+\begin{abstract}
+A classifier trained on known attacks misses most attacks it has never seen, and a random validation split hides this failure. Ring \emph{et al.}\ surveyed network-based intrusion detection data sets and recommended evaluation on predefined test splits for this reason. We apply that recommendation to NSL-KDD. A Logistic Regression baseline reaches 0.984 attack recall on a random 20\% validation split, but 0.610 on the official KDDTest+ split and only 0.256 on the 17 attack types absent from training. We add a PCA reconstruction-error novelty detector fitted on normal traffic only, with a threshold fixed by a 5\% false-alarm budget on validation data. The hybrid detector raises KDDTest+ accuracy from 0.745 to 0.851, F1 from 0.731 to 0.861 and unseen-attack recall from 0.256 to 0.704, at a cost of 1.9 percentage points more false alarms. We then make the result reproducible and enforceable in software delivery: a PHP API gateway in front of a Python ML service and an Angular client, three Docker containers orchestrated by Docker Compose, decoupled GitHub Actions workflows with a model quality gate and an end-to-end test of the composed stack, an Ansible playbook whose idempotency is checked in CI, and an Ansible-driven deployment to AWS EC2.
+\end{abstract}
+
+\begin{IEEEkeywords}
+intrusion detection, NSL-KDD, novelty detection, PCA, MLOps, continuous integration, Docker, Ansible, AWS EC2
+\end{IEEEkeywords}
+
+\section{Introduction}
+Network intrusion detection systems (NIDS) must recognise attacks their designers did not anticipate. Sommer and Paxson~\cite{sommer2010outside} explained why this is hard for machine learning: learners find activity similar to what they have seen, while intrusion detection needs to find what is new. Ring \emph{et al.}~\cite{ring2019survey} surveyed intrusion detection data sets, defined 15 properties in five categories for judging them, and recommended predefined training and test splits, because a random split places records of the same attack on both sides and overstates generalisation.
+
+This paper is an applied extension of that survey. We take NSL-KDD~\cite{tavallaee2009nslkdd}, measure the effect the survey warns about, reduce it with a hybrid detector, and build a delivery pipeline that keeps the evaluation honest after every change. The contributions are:
+\begin{enumerate}
+  \item \textbf{A measured generalisation gap.} Accuracy falls from 0.986 on a random split to 0.745 on KDDTest+; recall is 75.6\% on seen and 25.6\% on unseen attack types.
+  \item \textbf{A hybrid detector} that combines the classifier with a PCA novelty detector by a logical OR and raises unseen-attack recall to 70.4\% without tuning on the test split.
+  \item \textbf{A dataset profile that travels with the model}: the survey's properties of NSL-KDD are stored in the model bundle and returned by the API.
+  \item \textbf{A model quality gate} in continuous integration (CI) that fails the build when unseen-attack recall or the false-alarm rate breaks a fixed limit.
+  \item \textbf{A reproducible multi-technology stack}: Angular, a PHP API gateway and a Flask ML service in three containers, decoupled CI with an end-to-end (E2E) test, Ansible automation with a CI idempotency check, and deployment on AWS EC2.
+\end{enumerate}
+
+\section{Related Work}
+\textbf{Data sets.} Ring \emph{et al.}~\cite{ring2019survey} recommend newer data sets such as CICIDS~2017 and UNSW-NB15 for general evaluations. NSL-KDD~\cite{tavallaee2009nslkdd} removed the redundant records of KDD CUP~99 and ships the predefined KDDTrain+ and KDDTest+ splits, but its traffic still derives from the 1998 DARPA evaluation. Newer data sets are not automatically better: Engelen \emph{et al.}~\cite{engelen2021cicids} found flow-extraction and labelling errors in CICIDS2017.
+
+\textbf{Evaluation pitfalls.} Arp \emph{et al.}~\cite{arp2022dos} reviewed 30 papers from top security venues and found pitfalls such as unrealistic evaluation settings to be common. Our random-versus-predefined gap is a concrete instance.
+
+\textbf{PCA novelty detection.} Shyu \emph{et al.}~\cite{shyu2003pcc} built an anomaly detector from the principal components of normal records and evaluated it on KDD CUP~99. Our detector follows the same idea but shares the classifier's preprocessing and fixes its threshold by a false-alarm budget on validation data.
+
+\textbf{ML in software delivery.} Sculley \emph{et al.}~\cite{sculley2015debt} showed that ML systems accumulate technical debt at the system level, where a model can degrade without any code change a unit test would catch. This motivates evaluating the model inside CI.
+
+\section{Dataset Assessment}
+Table~\ref{tab:profile} applies the survey's properties to NSL-KDD. It meets the evaluation requirements (public, labelled, predefined splits) but not the realism requirements (1998, emulated, small network). KDDTest+ contains 37 attack types, 17 of which never occur in KDDTrain+ (e.g.\ \texttt{mailbomb}, \texttt{apache2}, \texttt{processtable}); these 3,750 records are a ready-made test of novel-attack detection.
+
+\begin{table}[t]
+\centering
+\caption{NSL-KDD assessed with the properties of Ring \emph{et al.}~\cite{ring2019survey}}
+\label{tab:profile}
+\footnotesize
+\begin{tabular}{@{}p{2.3cm}p{2.1cm}p{3.1cm}@{}}
+\toprule
+Property & NSL-KDD & Consequence \\
+\midrule
+Year of creation & 1998 & Results do not transfer to modern traffic \\
+Public / normal / attacks & yes / yes / yes & Reproducible; both error types measurable \\
+Format & Connection records & Not computable from live packets \\
+Anonymity & None needed & Sample record can be published \\
+Count & $\approx$150,000 & 125,973 train + 22,544 test \\
+Traffic / network & Emulated / small & Not a production network \\
+Predefined splits & Yes & KDDTest+ is the benchmark \\
+Balanced & No (attack types) & Binary target 53.5\% / 46.5\% \\
+Labelled & Yes & Supervised learning possible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Hybrid Detector}
+\textbf{Target and features.} \texttt{normal} records are labelled \texttt{normal}, all others \texttt{attack}. We drop \texttt{attack\_type} (target), \texttt{difficulty\_level} (leaking metadata) and \texttt{num\_outbound\_cmds} (constant), leaving 37 numeric and 3 categorical features.
+
+\textbf{Classifier (v1.0).} A scikit-learn pipeline applies $\log(1+x)$ and standardisation to numeric features, one-hot encoding to categorical ones, and Logistic Regression. It is trained on a stratified 80\% of KDDTrain+; preprocessing is fitted on training rows only.
+
+\textbf{Novelty detector.} Let $z=\phi(x)$ be the preprocessed vector of record $x$. PCA is fitted on normal training records, keeping the $k=21$ components that explain 95\% of their variance. The anomaly score is the squared reconstruction error
+\begin{equation}
+s(x)=\lVert z-\hat z\rVert_2^2,\qquad \hat z=W_kW_k^{\top}(z-\mu)+\mu .
+\end{equation}
+
+\textbf{Threshold.} $\tau$ is the 95th percentile of the scores of normal validation records, a fixed 5\% false-alarm budget, giving $\tau=7.006$. Neither $\tau$ nor the variance rule was chosen with KDDTest+.
+
+\textbf{Decision.} The final label is \texttt{attack} if $s(x)>\tau$ and the classifier's label $f(x)$ otherwise. For example, a \texttt{mailbomb} record rated 97\% \texttt{normal} by the classifier scores 9.18 and is flagged.
+
+\section{System and DevOps Pipeline}
+Fig.~\ref{fig:arch} shows the system. The same model bundle that users query is re-evaluated on KDDTest+ in every CI run.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=3pt, align=center, minimum height=1.15cm, text width=3.2cm, inner sep=3pt},
+  key/.style={box, draw=accent, very thick, fill=accent!10},
+  zone/.style={draw=gray!60, dashed, rounded corners=4pt, inner sep=8pt},
+  arr/.style={-{Stealth[length=2mm]}, thick, gray!70!black},
+  lbl/.style={font=\scriptsize, text=gray!40!black}]
+  % runtime row
+  \node[box] (user) {\textbf{Browser}\\ Angular 22 UI};
+  \node[box, right=1.1cm of user] (fe) {\textbf{ids-frontend}\\ nginx, static Angular\\ host port 80 / 4200};
+  \node[box, right=1.1cm of fe] (php) {\textbf{ids-php-api}\\ PHP 8.3 gateway\\ CORS, validation\\ SQLite history};
+  \node[key, right=1.1cm of php] (ml) {\textbf{ids-ml-service}\\ Flask, model v2.0\\ LR + PCA novelty};
+  \draw[arr] (user) -- node[above, lbl]{HTTP} (fe);
+  \draw[arr] (fe) -- node[above, lbl]{/api/*} (php);
+  \draw[arr] (php) -- node[above, lbl]{JSON} (ml);
+  \begin{scope}[on background layer]
+    \node[zone, fit=(fe)(php)(ml), label={[lbl]above:Docker Compose network on AWS EC2 (only port 80 public)}] (compose) {};
+  \end{scope}
+  % delivery row
+  \node[box, below=1.5cm of user] (push) {\textbf{git push / PR}\\ feature branch $\to$ main};
+  \node[box, below=1.5cm of fe] (bci) {\textbf{backend-ci.yml}\\ pytest, PHP tests,\\ model quality gate};
+  \node[box, below=1.5cm of php] (e2e) {\textbf{integration-e2e.yml}\\ compose up, E2E tests,\\ Ansible idempotency};
+  \node[box, below=1.5cm of ml] (ans) {\textbf{Ansible}\\ setup\_ec2.yml\\ install\_monitoring.yml};
+  \node[box, below=0.35cm of bci] (fci) {\textbf{frontend-ci.yml}\\ Angular build + tests};
+  \draw[arr] (push) -- (bci);
+  \draw[arr] (push.south) |- (fci.west);
+  \draw[arr] (bci) -- (e2e);
+  \draw[arr] (e2e) -- (ans);
+  \draw[arr] (ans) -- node[right, lbl, align=left]{deploys and\\configures} (ml.south |- compose.south);
+\end{tikzpicture}
+\caption{Runtime architecture (top) and delivery pipeline (bottom). The highlighted ML service holds the novel hybrid model; every push re-checks it.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Three services}
+\textbf{ML service.} A Flask API loads one joblib bundle that holds the pipeline, the novelty detector, the feature schema and the dataset profile. \texttt{POST /predict} validates every field against the saved schema (missing, extra, unknown category, non-numeric, out of range $\Rightarrow$ HTTP 400) and returns the label, class probabilities and the novelty score; \texttt{GET /health} returns the dataset profile.
+
+\textbf{PHP API gateway.} A PHP 8.3 service on Apache sits between the client and the ML service. It owns everything that is not machine learning: routing (\texttt{/api/health}, \texttt{/api/predict}, \texttt{/api/history}), CORS headers and preflight handling, a first validation layer (empty, non-JSON, non-object or oversized bodies are rejected before reaching Python), request identifiers, mapping of an unreachable ML service to HTTP 502, and an audit log of prediction outcomes in SQLite. Its core is a pure function of the request, unit tested with a fake ML client (23 tests).
+
+\textbf{Angular client.} The 40-field form is generated from the model's schema, so client and model cannot drift apart. It shows the prediction, the novelty score and the gateway's request id and latency.
+
+\subsection{Containerisation}
+Each service has its own image: \texttt{python:3.12-slim} for the ML service, \texttt{php:8.3-apache} for the gateway, and a multi-stage build (Node~24 compile stage, \texttt{nginx:alpine} serving stage) for the client. In the ML image, requirements are copied before the code so the 400~MB dependency layer stays cached when only code changes. \texttt{.dockerignore} files keep tests and build output out of the images. A single \texttt{compose.yaml} defines the services, a named volume for the SQLite log, health checks and start order (ML service healthy $\to$ gateway healthy $\to$ frontend). Only the frontend is published; the gateway and the ML service are reachable only inside the Compose network. Host settings live in \texttt{.env}, with a committed \texttt{.env.example}.
+
+\subsection{Decoupled continuous integration}
+Three GitHub Actions workflows report independently on every push and pull request (Table~\ref{tab:ci}). The model quality gate (Table~\ref{tab:gate}) downloads KDDTest+, evaluates the committed model and fails the job if any limit is broken. The E2E workflow builds all images, starts the stack with \texttt{docker compose up -{}-wait}, sends real requests through nginx and the gateway to the model, checks that port 5000 is not published, and runs the Ansible monitoring playbook twice, failing if the second run changes anything.
+
+\begin{table}[t]
+\centering
+\caption{Decoupled CI workflows}
+\label{tab:ci}
+\footnotesize
+\begin{tabular}{@{}p{2.1cm}p{5.6cm}@{}}
+\toprule
+Workflow & Checks \\
+\midrule
+backend-ci & ML job: structure, 8 API tests, notebook parity, gate unit tests, \textbf{model quality gate}. PHP job: \texttt{php -l}, 23 gateway tests \\
+frontend-ci & \texttt{npm ci}, production build, Angular unit tests \\
+integration-e2e & Compose build and health checks, E2E path tests, private-port check, Ansible run twice (\texttt{changed=0}) \\
+pages & Static Angular build to GitHub Pages (prediction disabled) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cloud deployment and configuration management}
+The stack runs on an Ubuntu 24.04 EC2 instance whose security group opens only SSH (restricted to the administrator's address) and HTTP. The playbook \texttt{setup\_ec2.yml} installs Docker and the Compose plugin, adds swap for small instance types, clones the repository, writes \texttt{.env}, starts the stack and probes \texttt{/api/health}. The playbook \texttt{install\_monitoring.yml} reaches the three running containers through the \texttt{community.docker} connection (no SSH inside containers), bootstraps Python where the image lacks it, installs \texttt{htop}, \texttt{curl} and \texttt{ps} only when missing, using \texttt{apk} on Alpine and \texttt{apt} on Debian, and verifies them. Because every task changes state only when needed, a second run reports \texttt{changed=0}, which CI asserts.
+
+\section{Results}
+\textbf{Setup.} Python 3.12, scikit-learn 1.9.1, seed 42. KDDTrain+ (125,973 records) is split 80/20 (stratified); the 20\% split is used only as a sanity check and to set $\tau$. KDDTest+ (22,544 records) is never used for fitting or tuning. \texttt{attack} is the positive class.
+
+\begin{table}[t]
+\centering
+\caption{Overall results (attack = positive class)}
+\label{tab:results}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Split & Model & Acc. & Prec. & Rec. & F1 & AUC$^{*}$ \\
+\midrule
+\multirow{2}{*}{KDDTest+} & LR (v1.0) & 0.745 & 0.913 & 0.610 & 0.731 & 0.801 \\
+ & \textbf{Hybrid (v2.0)} & \textbf{0.851} & \textbf{0.918} & \textbf{0.810} & \textbf{0.861} & 0.801 \\
+\midrule
+\multirow{2}{*}{Random 20\%} & LR (v1.0) & 0.986 & 0.986 & 0.984 & 0.985 & 0.998 \\
+ & Hybrid (v2.0) & 0.964 & 0.938 & 0.988 & 0.962 & 0.998 \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\scriptsize $^{*}$ROC-AUC uses the classifier's probability; the novelty part is a flag.}
+\end{table}
+
+Table~\ref{tab:results} shows that the two splits rank the models in opposite order. On the random split the hybrid looks worse (0.964 vs.\ 0.986 accuracy), because that split has no new attack types and the detector only adds false alarms; a random split would have led us to reject the better model, the effect Ring \emph{et al.}~\cite{ring2019survey} warn about. Fig.~\ref{fig:subsets} locates the gain: recall on unseen attack types rises from 25.6\% to 70.4\%, and on seen types from 75.6\% to 85.4\%, while the false-alarm rate on normal traffic rises from 7.7\% to 9.6\%. The threshold was set for 5\% false alarms on validation data, so the higher test rate also reflects the shift between the training and test distributions.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=11pt, width=\columnwidth, height=5.2cm,
+  ymin=0, ymax=100, ylabel={\%}, ylabel style={font=\footnotesize},
+  symbolic x coords={Seen,Unseen,Normal},
+  xticklabels={{Seen attack\\types (recall)},{Unseen attack\\types (recall)},{Normal traffic\\(false alarms)}},
+  xtick=data, x tick label style={align=center, font=\scriptsize},
+  y tick label style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\tiny},
+  enlarge x limits=0.22,
+  legend style={font=\scriptsize, at={(0.98,0.98)}, anchor=north east, draw=none},
+  legend cell align=left, area legend, axis lines*=left, ymajorgrids, grid style={gray!20}]
+\addplot[fill=muted, draw=none] coordinates {(Seen,75.6) (Unseen,25.6) (Normal,7.7)};
+\addplot[fill=accent, draw=none] coordinates {(Seen,85.4) (Unseen,70.4) (Normal,9.6)};
+\draw[dashed, gray!60!black] (axis cs:Unseen,60) ++(-22pt,0pt) -- ++(44pt,0pt) node[right, font=\tiny]{gate 60\%};
+\legend{LR only (v1.0), Hybrid (v2.0)}
+\end{axis}
+\end{tikzpicture}
+\caption{KDDTest+ split by whether each record's attack type appears in KDDTrain+ (9,083 seen, 3,750 unseen, 9,711 normal records).}
+\label{fig:subsets}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Model quality gate on KDDTest+}
+\label{tab:gate}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Metric & Limit & v1.0 LR & v2.0 hybrid \\
+\midrule
+Accuracy & $\ge 0.80$ & 0.745 & 0.851 \\
+F1 (attack) & $\ge 0.80$ & 0.731 & 0.861 \\
+Unseen-attack recall & $\ge 0.60$ & 0.256 & 0.704 \\
+False-alarm rate & $\le 0.12$ & 0.077 & 0.096 \\
+\midrule
+\textbf{Gate result} & & \textbf{FAIL} & \textbf{PASS} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:gate} applies the gate: v1.0 fails three of four limits and would fail CI; v2.0 passes all four.
+
+\section{Reproducibility}
+The full system is reproduced from a clean checkout with one command, \texttt{docker compose up -{}-build -d}, on any machine with Docker; this was confirmed on a university lab computer, where the only change needed was the host port (8080 was in use, so \texttt{FRONTEND\_PORT=4200}). On AWS, four commands on a fresh instance install Ansible, clone the repository and run \texttt{setup\_ec2.yml}; the reference deployment used a \texttt{t3.small} Ubuntu~26.04 instance in \texttt{ap-southeast-2} and served predictions on its public address. The only manual fix was the security group: the HTTP rule (port 80) had been created as HTTPS (443), so the healthy stack was unreachable until port 80 was opened, a reminder that cloud firewall rules are part of the deployment and should themselves be codified. Exact package versions are pinned in \texttt{requirements.txt} and \texttt{package-lock.json}, the trained bundle (public, non-personal data) is committed, and CI re-runs the evaluation, the gateway tests and the composed-stack E2E test on every change. The repository~\cite{khan2026repo} contains the training notebook, all workflows, playbooks, this paper's source and \texttt{docs/DEPLOY\_EC2.md}.
+
+\section{Limitations and Ethics}
+NSL-KDD is emulated 1998 traffic, so absolute numbers do not describe modern networks. The hybrid model still misses about 30\% of unseen and 15\% of known attack types and flags 9.6\% of normal records, which would produce many alerts on mostly normal traffic. The novelty detector flags \emph{unusual} traffic, which is not always malicious, and the class probabilities are not calibrated risk scores. Only one data set was evaluated. The ML service uses Flask's development server; production use would need a WSGI server, HTTPS and authentication on the gateway. The data contains no personal information. The system is a teaching prototype, must not be used to block real traffic, and every API response carries a disclaimer.
+
+\section{Conclusion and Future Work}
+Following Ring \emph{et al.}~\cite{ring2019survey}, we showed that a random split hides the failure of a NSL-KDD classifier on unseen attacks, raised unseen-attack recall from 25.6\% to 70.4\% with a hybrid PCA detector tuned only on validation data, and made this result enforceable and reproducible: a model quality gate and composed-stack E2E tests in decoupled CI, three containers behind a PHP gateway, and Ansible-driven deployment to AWS EC2 with a CI-checked idempotent configuration playbook. Future work will evaluate on UNSW-NB15 and CICIDS~2017 (taking~\cite{engelen2021cicids} into account), compare autoencoder and Isolation Forest detectors under the same false-alarm budget, hold out attack types in validation, and add HTTPS, authentication and a required status check on \texttt{main}.
+
+\bibliographystyle{\if\usingieee1 IEEEtran\else ieeetr\fi}
+\bibliography{references}
+
+\end{document}
