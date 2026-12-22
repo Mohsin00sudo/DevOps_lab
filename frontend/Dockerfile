@@ -2,7 +2,8 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+# Retries and long timeouts so slow or unstable networks do not abort the build
+RUN npm ci --fetch-retries=10 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=180000 --no-audit --no-fund
 COPY . .
 RUN npx ng build --configuration production
 
